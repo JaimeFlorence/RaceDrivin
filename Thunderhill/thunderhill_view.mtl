@@ -1,0 +1,39 @@
+newmtl h0
+Kd 0.166 0.409 0.793
+
+newmtl h1
+Kd 0.177 0.506 0.679
+
+newmtl h2
+Kd 0.189 0.603 0.564
+
+newmtl h3
+Kd 0.200 0.700 0.450
+
+newmtl h4
+Kd 0.450 0.750 0.383
+
+newmtl h5
+Kd 0.700 0.800 0.317
+
+newmtl h6
+Kd 0.950 0.850 0.250
+
+newmtl h7
+Kd 0.936 0.679 0.236
+
+newmtl h8
+Kd 0.921 0.507 0.221
+
+newmtl h9
+Kd 0.907 0.336 0.207
+
+newmtl line
+Kd 1.000 1.000 1.000
+
+newmtl s_concrete
+Kd 0.85 0.85 0.82
+
+newmtl s_building
+Kd 0.95 0.55 0.15
+

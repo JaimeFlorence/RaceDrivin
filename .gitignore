@@ -1,0 +1,31 @@
+# Only the Thunderhill track project and the AiM logger data are published.
+# Everything else in this folder (restoration notes, manuals, ROM images) stays local.
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/Thunderhill/
+!/AiM/
+
+# Never publish ROM data or anything built from it.
+*.bin
+*.zip
+Thunderhill/compact_roms/
+Thunderhill/thc_build/
+Thunderhill/th_build/
+Thunderhill/th_flat/
+Thunderhill/vir_repro/
+Thunderhill/drives/
+Thunderhill/**/patched/
+Thunderhill/**/mame_state/
+
+# Python and macOS clutter
+__pycache__/
+.DS_Store
+
+# AiM: only the owner's own sessions (no other drivers, no AiM sample files)
+AiM/raw/*
+!AiM/raw/Jaime Florence*
+!AiM/raw/Jaime_Florence*
+!AiM/raw/GPX/
+!AiM/raw/Tracks/

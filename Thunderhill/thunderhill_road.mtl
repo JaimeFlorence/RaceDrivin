@@ -1,0 +1,18 @@
+newmtl asphalt
+Kd 0.200 0.200 0.220
+
+newmtl bark
+Kd 0.240 0.170 0.110
+
+newmtl leaf
+Kd 0.200 0.360 0.140
+
+newmtl concrete
+Kd 0.620 0.610 0.570
+
+newmtl building
+Kd 0.460 0.420 0.380
+
+newmtl fence
+Kd 0.360 0.380 0.400
+
