@@ -25,7 +25,11 @@ import vir_structures as S                                # noqa: E402
 import vir_extras as X                                    # noqa: E402
 import vir_build as B                                     # noqa: E402
 sys.path.insert(0, os.path.join(BR.ROOT, "AiM", "tools"))
-from elevation import fetch                               # noqa: E402
+try:
+    from elevation import fetch                           # noqa: E402  (AiM/tools: only to refresh ground.json)
+except ImportError:
+    def fetch(*a, **k):
+        raise SystemExit("landmarks/ground.json is missing and AiM/tools/elevation.py is not here to rebuild it")
 
 U = BR.U
 LAT0, LON0 = 39.5395, -122.3313                           # same origin as centreline.csv

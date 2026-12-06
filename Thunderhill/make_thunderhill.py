@@ -22,7 +22,10 @@ segment records swap x and z relative to placements.
 import argparse, json, math, os, shutil, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DJB = os.path.join(HERE, "..", "djb-rh", "rdp-fullscreen")
+DJB = os.environ.get("RDP_DIR") or next((p for p in (os.path.join(HERE, "..", ".."),
+                                                    os.path.join(HERE, "..", "djb-rh", "rdp-fullscreen"))
+                                         if os.path.exists(os.path.join(p, "mesh.py"))), "")
+# rdp-fullscreen: either two levels up (this folder is experiments/thunderhill) or djb-rh/ beside it
 sys.path[:0] = [HERE, DJB, os.path.join(DJB, "experiments")]
 import build_road as BR                                    # noqa: E402
 from rdtrack import dsk, document, worldgen, build, drones  # noqa: E402
@@ -227,7 +230,39 @@ def with_normals(m):
     return dict(m, normals=normals, records=recs)
 
 
-COCKPIT_NAMES = os.path.join(HERE, "vir_repro", "roms")
+COCKPIT_NAMES = (  # the cockpit (racedriv rev 5) file names, as in MAME's harddriv.cpp
+    "136052-1123.65a",
+    "136052-1124.55a",
+    "136052-1126.30a",
+    "136052-3125.45a",
+    "136077-1011.210w",
+    "136077-1012.200w",
+    "136077-1013.210x",
+    "136077-1014.200x",
+    "136077-1016.200y",
+    "136077-1017.45c",
+    "136077-1022.10j",
+    "136077-1024.10l",
+    "136077-1032.70n",
+    "136077-1033.45n",
+    "136077-2021.10h",
+    "136077-2023.10k",
+    "136077-4007.210u",
+    "136077-4008.200u",
+    "136077-4009.210v",
+    "136077-4010.200v",
+    "136077-4015.210y",
+    "136077-4030.30e",
+    "136077-4031.10e",
+    "136077-5001.210r",
+    "136077-5002.200r",
+    "136077-5003.210s",
+    "136077-5004.200s",
+    "136077-5005.210t",
+    "136077-5006.200t",
+    "racedriv.200e",
+    "racedriv.210e",
+)
 COMPACT_OBJTAB = 0x4362A          # object-name table in the Compact program (cockpit 0x435BE; Donnie's notes)
 
 
@@ -247,7 +282,7 @@ def burn_sheet(cout, changed):
     open(os.path.join(cout, "BURN.md"), "w").write("""# Thunderhill for the Race Drivin' Compact (rev 5): chips to burn
 
 Built from the Compact rev 5 chips by `make_thunderhill.py`. Six chips change; every other chip stays stock.
-Local only: these images are made from downloaded ROMs. Rebuild from our own dumps before anything leaves this Mac.
+Made from the ROM set given to the build. Never share these images; rebuild them from each machine's own dumps.
 
 | Board | Socket (as printed on the board) | File | Chip | CRC32 | Byte sum (low byte) |
 |---|---|---|---|---|---|
@@ -272,7 +307,7 @@ def as_cockpit_names(compact_dir, work):
     alias = os.path.join(work, "compact_as_cockpit")
     shutil.rmtree(alias, ignore_errors=True); os.makedirs(alias)
     back = {}
-    for cock in os.listdir(COCKPIT_NAMES):
+    for cock in COCKPIT_NAMES:
         comp_name = by_sock[cock.rsplit(".", 1)[1]]
         shutil.copy(os.path.join(compact_dir, comp_name), os.path.join(alias, cock))
         back[cock] = comp_name

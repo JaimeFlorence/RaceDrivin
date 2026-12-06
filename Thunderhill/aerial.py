@@ -14,7 +14,8 @@ import matplotlib.pyplot as plt
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TH = os.path.join(HERE, "..", "AiM", "thunderhill")
+TH = next((p for p in (os.path.join(HERE, "data"), os.path.join(HERE, "..", "AiM", "thunderhill"))
+           if os.path.exists(os.path.join(p, "centreline.csv"))), os.path.join(HERE, "..", "AiM", "thunderhill"))
 CACHE = os.path.join(HERE, "aerial", "cache")
 URL = ("https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/"
        "exportImage?bbox=%.2f,%.2f,%.2f,%.2f&bboxSR=3857&imageSR=3857&size=%d,%d&format=jpg&f=image")

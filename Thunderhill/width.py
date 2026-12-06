@@ -22,7 +22,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import aerial as A                      # noqa: E402
 
-TH = os.path.join(HERE, "..", "AiM", "thunderhill")
+TH = next((p for p in (os.path.join(HERE, "data"), os.path.join(HERE, "..", "AiM", "thunderhill"))
+           if os.path.exists(os.path.join(p, "centreline.csv"))), os.path.join(HERE, "..", "AiM", "thunderhill"))
 FT = 3.28084
 EVERY = 5                               # centreline rows are 2 m -> 10 m
 STEP = 0.25                             # m per sample across the road

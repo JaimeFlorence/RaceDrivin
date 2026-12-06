@@ -67,7 +67,7 @@ def main():
             nscen += 1
 
     # racing line: thin ribbon at the road's height under it
-    rows = list(csv.DictReader(open(os.path.join(BR.ROOT, "AiM", "thunderhill", "line.csv"))))
+    rows = list(csv.DictReader(open(os.path.join(BR.TH, "line.csv"))))
     P = np.array([(float(r["east_m"]), float(r["north_m"])) for r in rows])[::2]
     C = np.array(xy)
     E = np.array(ele) - base

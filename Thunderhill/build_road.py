@@ -22,7 +22,13 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-RDP = os.path.join(ROOT, "djb-rh", "rdp-fullscreen")
+# rdp-fullscreen: two levels up when this folder is its experiments/thunderhill, else djb-rh/ beside us
+RDP = os.environ.get("RDP_DIR") or next((p for p in (os.path.join(HERE, "..", ".."),
+                                                    os.path.join(ROOT, "djb-rh", "rdp-fullscreen"))
+                                         if os.path.exists(os.path.join(p, "mesh.py"))), "")
+# track data (centreline.csv, line.csv): data/ here, else the AiM pipeline's output folder
+TH = next((p for p in (os.path.join(HERE, "data"), os.path.join(ROOT, "AiM", "thunderhill"))
+           if os.path.exists(os.path.join(p, "centreline.csv"))), os.path.join(ROOT, "AiM", "thunderhill"))
 sys.path.insert(0, RDP)
 sys.path.insert(0, os.path.join(RDP, "experiments"))
 import mesh                       # noqa: E402
@@ -38,7 +44,7 @@ WALL_GAP_M = 0.4                  # road edge stops this far short of the pit wa
 
 
 def centreline():
-    rows = list(csv.DictReader(open(os.path.join(ROOT, "AiM", "thunderhill", "centreline.csv"))))
+    rows = list(csv.DictReader(open(os.path.join(TH, "centreline.csv"))))
     k = int(round(STEP_M / 2.0))  # centreline.csv is every 2 m
     rows = rows[::k]
     xy = [(float(r["east_m"]), float(r["north_m"])) for r in rows]

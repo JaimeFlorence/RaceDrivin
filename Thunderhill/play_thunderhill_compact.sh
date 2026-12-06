@@ -8,11 +8,13 @@
 # stop.txt = exactly where the car was when you pressed Esc. `python3 where.py` reports it.
 HERE=${0:A:h}
 ROOT=$HERE/..
+# Donnie's rd.lua: two levels up inside rdp-fullscreen/experiments/thunderhill, else djb-rh/ beside us
+RD=$HERE/../../rd.lua; [[ -f $RD ]] || RD=$ROOT/djb-rh/rdp-fullscreen/rd.lua
 NV=$HERE/thc_build/mame_state
 OUT=$HERE/drives/$(date +%Y%m%d-%H%M%S)
 mkdir -p $NV/{nvram,cfg} $OUT
 cd ${MAME_DIR:-~/MyCode/src/mame}   # folder holding the MAME binary "hd"
-RD_LUA="$ROOT/djb-rh/rdp-fullscreen/rd.lua" OUT=$OUT AUTOSEL=1 AUTOSEL_DELTA=1200 DRIVE=1 \
+RD_LUA="$RD" OUT=$OUT AUTOSEL=1 AUTOSEL_DELTA=1200 DRIVE=1 \
 exec ./hd racedrivc -rompath "$HERE/thc_build" -window -nomaximize -resolution 1024x576 \
   -nvram_directory $NV/nvram -cfg_directory $NV/cfg -snapshot_directory $OUT \
   -autoboot_script "$HERE/where.lua" -skip_gameinfo ${=EXTRA}
