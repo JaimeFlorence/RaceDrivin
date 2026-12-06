@@ -73,10 +73,12 @@ def main():
     a, b, lr = corners[nxt]
     print("Next corner: %d (%s), turn-in at %.0f m, %.0f m ahead" % (nxt + 1, "left" if lr == "L" else "right",
                                                                    turn_in[nxt], ahead(turn_in[nxt])))
-    boards = [(f, ahead(turn_in[nxt] - f * 0.3048)) for f in ft]
+    boards = [] if nxt + 1 in info.get("no_boards", []) else [(f, ahead(turn_in[nxt] - f * 0.3048)) for f in ft]
     passed = [f for f, dist in boards if dist > ahead(turn_in[nxt])]
     upcoming = [(f, dist) for f, dist in boards if f not in passed]
-    if upcoming:
+    if not boards:
+        print("No brake boards before that corner")
+    elif upcoming:
         f, dist = upcoming[0]
         print("Next brake board: the %d ft board, %.0f m ahead" % (f, dist))
     else:

@@ -332,6 +332,8 @@ def rewrite_obj_halves(obj, work):
 
 
 BOARDS_AT = []
+# Turns with no brake boards (official numbers = ours). T4, T5 and T7 have none in real life (user 2026-12-06).
+NO_BOARDS = {4, 5, 7}
 CORNERS = []                       # (start m, end m, "L"/"R"), my numbering 1.., saved to info.json
 
 
@@ -343,7 +345,9 @@ def boards(xy, ele, idx):
         arc.append(arc[-1] + math.dist(xy[i - 1], xy[i % n]))
     total = arc[-1]
     recs = []
-    for turn_in in BOARDS_AT:
+    for c, turn_in in enumerate(BOARDS_AT, 1):
+        if c in NO_BOARDS:
+            continue
         for ft, nst in zip(BOARD_FT, (3, 2, 1)):
             a = (turn_in - ft * 0.3048) % total
             k = max(i for i in range(n) if arc[i] <= a)
@@ -357,7 +361,7 @@ def boards(xy, ele, idx):
             hd = math.degrees(math.atan2(tx, tz))
             recs.append(worldgen.placement_record(idx["THBRK%d" % nst], worldgen.heading_matrix(hd),
                                                   round((x + rx * d) * U), round(y), round((z + rz * d) * U), 0, 0x1000))
-    print("  brake boards: %d (%s ft before %d corners)" % (len(recs), "/".join(map(str, BOARD_FT)), len(BOARDS_AT)))
+    print("  brake boards: %d (%s ft before %d corners)" % (len(recs), "/".join(map(str, BOARD_FT)), len(BOARDS_AT) - len(NO_BOARDS)))
     return recs
 
 
@@ -998,7 +1002,7 @@ def main():
           % (S2["header"]["count"], st["x"], st["z"], st["elev"], st["z"], st["x"]))
     json.dump({"start": [int(S[post]["x"]), int(-S[post]["elev"]), int(S[post]["z"])],
                "gates_m": [S[g]["m"] for g in gate_idx], "shown_gates_m": list(GATES_SHOWN),
-               "corners": CORNERS, "turn_in_m": BOARDS_AT, "boards_ft": BOARD_FT,
+               "corners": CORNERS, "turn_in_m": BOARDS_AT, "boards_ft": BOARD_FT, "no_boards": sorted(NO_BOARDS),
                "centre_10m": [[round(x), round(z)] for x, z in CLU]}, open(os.path.join(work, "info.json"), "w"))
     if compact:                                    # back to the Compact's own part numbers
         cout = os.path.join(work, "racedrivc")
