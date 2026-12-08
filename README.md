@@ -445,6 +445,20 @@ Atari Games' work, and none of it is included here.
 - 🔲 Burn and fit the six chips.
 - 🔲 Decode the AiM `.xrk` and channel data.
 
+### Sonoma Raceway (work in progress)
+
+A second track, **Sonoma Raceway (Sears Point), long course**, built with the same pipeline:
+`TRACK=sonoma` switches `Thunderhill/build_road.py`, `make_thunderhill.py` and the AiM tools to
+Sonoma's data. Track features (turns, kerbs, brake boards, camber, walls, the T2 grandstand, the
+footbridge, road-shape fixes) are in `Sonoma/features.py`; lap data in `AiM/sonoma/`. Thunderhill
+builds byte-identical with these changes.
+
+- ✅ Full lap drives in MAME; corner-by-corner walk done from memory.
+- 🔲 Brake-board sides for T5, T6, T8, T8a, T9 still to confirm.
+- 🔲 No roadside plants yet (no free catalogue slots).
+- Walls are scenery: the game only crashes the car on hard landings and other cars
+  (`Sonoma/crash_test/`).
+
 ---
 
 ## Licence

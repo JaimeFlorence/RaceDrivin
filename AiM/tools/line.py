@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Average the clean Thunderhill laps into one racing line.
+"""Average the clean laps at one track into one racing line.
 
-    python3 line.py            (after laps.py; needs numpy, scipy, matplotlib)
+    TRACK=sonoma python3 line.py      (after laps.py; needs numpy, scipy, matplotlib)
 
-Writes to ../thunderhill/:
+Writes to ../<track folder>/:
   line.csv      one row per 2 m: distance, east/north/up (m), lat/lon,
                 median speed, curvature radius, lateral spread across laps
   corners.csv   each corner: where, tightest radius, minimum speed, median split time
@@ -17,11 +17,11 @@ from scipy.ndimage import gaussian_filter1d
 from scipy.spatial import cKDTree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rrk
+from tracks import T, OUT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "thunderhill")
 STEP = 2.0              # metres between line points
-MAX_LAP = 135.0         # seconds: anything slower is traffic, a cool-down or a yellow
+MAX_LAP = T["max_lap"]        # seconds: anything slower is traffic, a cool-down or a yellow
 SESSION_SLACK = 1.04    # and within 4% of that session's best
 MPH = 2.23694
 FT = 3.28084
@@ -212,7 +212,7 @@ def main():
     for n, (_dg, i) in enumerate(sorted(((s[i] - s0) % TOTAL, i) for i in corners), 1):
         ax.annotate(str(n), line[i], xytext=(6, 6), textcoords="offset points", fontsize=9, weight="bold")
     ax.set_aspect("equal"); plt.colorbar(sc, label="median speed (mph)", shrink=0.7)
-    ax.set_title("Thunderhill East, bypass: average line from %d clean laps\n(grey: every lap; numbers: corners found)" % len(clean))
+    ax.set_title(T["title"] + ": average line from %d clean laps\n(grey: every lap; numbers: corners found)" % len(clean))
     ax.set_xlabel("east (m)"); ax.set_ylabel("north (m)")
     plt.savefig(os.path.join(OUT, "line.png"), dpi=80, bbox_inches="tight"); plt.close()
 
@@ -227,7 +227,7 @@ def main():
     for n, (d_, i) in enumerate(sorted(((s[i] - s0) % TOTAL, i) for i in corners), 1):
         for a in axs: a.axvline(d_ / 1609.344, color="0.85", lw=0.6, zorder=0)
         axs[0].text(d_ / 1609.344, (speed[i] * MPH) - 6, str(n), ha="center", fontsize=8)
-    fig.suptitle("Thunderhill East, bypass: median of %d clean laps" % len(clean))
+    fig.suptitle(T["title"] + ": median of %d clean laps" % len(clean))
     plt.savefig(os.path.join(OUT, "profile.png"), dpi=80, bbox_inches="tight"); plt.close()
     print("height range %.1f ft; median lateral spread %.2f m" % ((up.max() - up.min()) * FT, np.median(spread)))
 

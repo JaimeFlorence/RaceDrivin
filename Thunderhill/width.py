@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Measure Thunderhill's paved width from the USGS NAIP aerial photo.
+"""Measure a track's paved width from the USGS NAIP aerial photo.
 
-    python3 width.py        (after aerial.py has cached the full-lap photo)
+    python3 width.py                (Thunderhill; after aerial.py has cached the full-lap photo)
+    TRACK=sonoma python3 width.py   (Sonoma: reads AiM/sonoma, writes to Sonoma/)
 
 Every 10 m along the OSM centreline, walk out to each side across the photo
 and find where the grey pavement ends. Grey = little colour tint; the dry
@@ -24,6 +25,11 @@ import aerial as A                      # noqa: E402
 
 TH = next((p for p in (os.path.join(HERE, "data"), os.path.join(HERE, "..", "AiM", "thunderhill"))
            if os.path.exists(os.path.join(p, "centreline.csv"))), os.path.join(HERE, "..", "AiM", "thunderhill"))
+OUT_DIR, TITLE = HERE, "Thunderhill East with bypass"
+if os.environ.get("TRACK") == "sonoma":
+    TH = os.path.join(HERE, "..", "AiM", "sonoma")
+    OUT_DIR, TITLE = os.path.join(HERE, "..", "Sonoma"), "Sonoma Raceway, long course"
+    A.CACHE = os.path.join(OUT_DIR, "aerial", "cache")
 FT = 3.28084
 EVERY = 5                               # centreline rows are 2 m -> 10 m
 STEP = 0.25                             # m per sample across the road
@@ -31,6 +37,54 @@ MAX_SIDE = 16.0                         # stop looking this far from the centrel
 GAP = 1.5                               # this much non-pavement ends the road
 TINT_MAX = 0.13
 DARK = 90                               # grass is ~140 bright; rubber well below this
+
+
+def grey_band(C, E, right, P, px, TH):
+    """Fallback for sections that run into other pavement (Sonoma's front straight, paddock,
+    Turn 11): start at our racing line, take the asphalt's grey there, and walk out each side
+    until the grey differs by more than 15 for 1 m. Returns band(i) -> (left_m, right_m) from
+    the OSM centreline, or None when the reading isn't believable: kept only if 30-60 ft wide
+    with the racing line at least 1.5 m inside both edges, and both edges within 15.5 m."""
+    g = px.mean(2)
+    line = list(csv.DictReader(open(os.path.join(TH, "line.csv"))))
+    LE = np.array([(float(r["east_m"]), float(r["north_m"])) for r in line])
+    H, Wd = g.shape
+
+    def G(q, i):
+        x, y = P(q, i)
+        return g[min(max(y, 0), H - 1), min(max(x, 0), Wd - 1)]
+
+    def band(i):
+        j = int(np.argmin(np.linalg.norm(LE - E[i], axis=1)))
+        off = float(np.dot(LE[j] - E[i], right[i]))               # + = right of centreline
+        ref = np.median([G(E[i] + (off + s) * right[i], i) for s in np.arange(-2, 2.1, 0.5)])
+        edge = {}
+        for sgn in (-1, 1):
+            s, miss, last = 0.0, 0.0, 0.0
+            while abs(off + sgn * s) < MAX_SIDE:
+                if abs(G(E[i] + (off + sgn * s) * right[i], i) - ref) <= 15:
+                    last, miss = s, 0.0
+                else:
+                    miss += STEP
+                    if miss >= 1.0:
+                        break
+                s += STEP
+            edge[sgn] = off + sgn * last
+        left, rgt = -edge[-1], edge[1]
+        wft = (left + rgt) * FT
+        if not (30 <= wft <= 60) or max(left, rgt) > 15.5:
+            return None
+        if off - edge[-1] < 1.5 or edge[1] - off < 1.5 or min(left, rgt) < 2.5:
+            return None
+        return left, rgt
+
+    def by_line(i, half):
+        """Last resort: typical half-width each side, widened so the racing line has 2 m spare."""
+        j = int(np.argmin(np.linalg.norm(LE - E[i], axis=1)))
+        off = float(np.dot(LE[j] - E[i], right[i]))
+        return max(half, 2 - off), max(half, off + 2)
+    band.by_line = by_line
+    return band
 
 
 def main():
@@ -54,6 +108,10 @@ def main():
     red = (px[:, :, 0] - px[:, :, 1] > 35) & (px[:, :, 0] > 120)
     # rubbered racing line is near-black, and its tint reads high only because it is so dark
     paved = (tint < TINT_MAX) | (mx < DARK) | red
+    if os.environ.get("TRACK") == "sonoma":
+        # Sonoma's photo is hazy: tint is the same on and off the road (about 0.09). The asphalt
+        # is blue-grey (blue - red about +14 on the road) and the dry grass warm (about -10..-20).
+        paved = (px[:, :, 2] - px[:, :, 0] > 3) | (mx < DARK) | red
 
     t = np.gradient(E, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
@@ -82,12 +140,33 @@ def main():
             s += STEP
         return last, curb, True
 
-    rows = []
+    band = None
+    if os.environ.get("TRACK") == "sonoma":
+        band = grey_band(C, E, right, P, px, TH)
+
+    rows, how = [], []
     for i in range(0, len(C), EVERY):
         L, cl, capL = side(i, -1)
         R, cr, capR = side(i, +1)
+        how.append("photo")
+        if (capL or capR) and band is not None:
+            got = band(i)
+            if got:                                   # the grey-band reading looks sane: use it
+                L, R = got
+                capL = capR = False
+                how[-1] = "grey"
         rows.append((float(C[i]["dist_m"]), L, R, (L + R) * FT, (R - L) / 2,
                      int(cl), int(cr), int(capL or capR)))
+    if band is not None:                              # what's still unmeasured: follow the line
+        ok = [r for r in rows if not r[7]]
+        half = float(np.median([(r[1] + r[2]) / 2 for r in ok]))
+        for k, r in enumerate(rows):
+            if r[7]:
+                L, R = band.by_line(k * EVERY, half)
+                rows[k] = (r[0], L, R, (L + R) * FT, (R - L) / 2, r[5], r[6], 0)
+                how[k] = "line"
+        print("Sonoma: sections by photo edge %d, grey band %d, racing line + %.1f m half-width %d"
+              % (how.count("photo"), how.count("grey"), half, how.count("line")))
     # running median over 7 sections (70 m), skipping capped ones. Removes the
     # odd short reading where a measurement stops at white curb paint.
     n = len(rows)
@@ -95,13 +174,14 @@ def main():
     for i in range(n):
         win = [rows[(i + j) % n][3] for j in range(-3, 4) if not rows[(i + j) % n][7]]
         smooth.append(float(np.median(win)) if win else float("nan"))
-    with open(os.path.join(HERE, "width.csv"), "w", newline="") as f:
+    with open(os.path.join(OUT_DIR, "width.csv"), "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["dist_m", "left_m", "right_m", "width_ft", "width_smooth_ft", "shift_m",
-                    "curb_left", "curb_right", "capped"])
-        for r, sm in zip(rows, smooth):
+        head = ["dist_m", "left_m", "right_m", "width_ft", "width_smooth_ft", "shift_m",
+                "curb_left", "curb_right", "capped"]
+        w.writerow(head + (["method"] if band is not None else []))
+        for k, (r, sm) in enumerate(zip(rows, smooth)):
             w.writerow(["%.0f" % r[0], "%.2f" % r[1], "%.2f" % r[2], "%.1f" % r[3],
-                        "%.1f" % sm, "%.2f" % r[4]] + list(r[5:]))
+                        "%.1f" % sm, "%.2f" % r[4]] + list(r[5:]) + ([how[k]] if band is not None else []))
 
     R = np.array(rows)
     ok = R[:, 7] == 0
@@ -145,9 +225,9 @@ def main():
     ax[1].plot(E[idx[~ok], 0], E[idx[~ok], 1], "x", ms=3, color="0.6")
     ax[1].set_aspect("equal"); ax[1].grid(alpha=.3)
     fig.colorbar(sc, ax=ax[1], label="paved width, ft")
-    fig.suptitle("Thunderhill East with bypass: paved width from USGS NAIP photo")
+    fig.suptitle(TITLE + ": paved width from USGS NAIP photo")
     fig.tight_layout()
-    fig.savefig(os.path.join(HERE, "width.png"), dpi=100)
+    fig.savefig(os.path.join(OUT_DIR, "width.png"), dpi=100)
     print("wrote width.csv, width.png")
 
 

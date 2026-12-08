@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Check the GPS height profile against USGS 3DEP 10 m ground elevation.
 
-    python3 elevation.py        (after line.py; needs numpy, matplotlib)
+    TRACK=sonoma python3 elevation.py   (after line.py; needs numpy, matplotlib)
 
 Samples USGS 3DEP 10 m (via OpenTopoData's ned10m, the same source VIR used)
-every 10 m along ../thunderhill/line.csv. Results are cached, so the web is
+every 10 m along ../<track folder>/line.csv. Results are cached, so the web is
 only asked once.
 
-Writes to ../thunderhill/:
+Writes to ../<track folder>/:
   usgs_ground.csv   dist_m, lat, lon, usgs_m (NAVD88, sea level), gps_up_m (ellipsoid)
   elevation.png     both profiles, lined up by their average difference
 Prints how well the two shapes agree.
@@ -16,7 +16,7 @@ import csv, json, os, time, urllib.parse, urllib.request
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "thunderhill")
+from tracks import T, OUT
 LINE = os.path.join(OUT, "line.csv")
 CACHE = os.path.join(OUT, "usgs_ground.csv")
 EVERY = 5                       # line.csv rows are 2 m apart -> 10 m
@@ -98,7 +98,7 @@ def main():
     ax[1].set_ylabel("GPS - USGS, ft")
     ax[1].set_xlabel("distance from timing line, miles")
     ax[1].grid(alpha=.3)
-    fig.suptitle("Thunderhill East with bypass: height along the racing line")
+    fig.suptitle(T["title"] + ": height along the racing line")
     fig.tight_layout()
     fig.savefig(os.path.join(OUT, "elevation.png"), dpi=110)
     print("wrote elevation.png")

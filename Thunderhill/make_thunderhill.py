@@ -132,10 +132,150 @@ def footbridge(span_m):
     return {"verts": V, "faces": F, "mats": C}
 
 
+WALL_STEP_M = 20.0                 # Sonoma walls: one face per 20 m (polygon budget)
+WALL_PIECE_M = 320.0               # one model per 320 m of wall (vertices must fit in s16, +/-250 m, from its origin;
+                                   # 160 m used too many of the 70 free catalogue slots)
+
+
+def wall_gap(m, side):
+    """Gap (m) from the paved edge to a Sonoma wall on that side at lap distance m; 99 if none.
+    WALLS distances are from the centre; CLU must be set (models() does it)."""
+    if not BR.SONOMA:
+        return 99.0
+    n = len(CLU); hl, hr, _ = BR.half_widths([(x / U, z / U) for x, z in CLU])
+    i = int(m / BR.STEP_M) % n
+    for _nm, a, b, sd, dist, _h, *_x in SF.WALLS:
+        if sd == side and ((a <= m <= b) if a < b else (m >= a or m <= b)):
+            dist = dist if not isinstance(dist, tuple) else min(dist)
+            return dist - (hl[i] if side == "left" else hr[i])
+    return 99.0
+
+
+def sonoma_walls(xy, ele):
+    """Concrete walls from Sonoma/features.py WALLS: a vertical face at a set distance from the centre,
+    facing the road, from just below road height to the wall's height."""
+    n = len(xy); base = min(ele); hl, hr, _ = BR.half_widths(xy)
+    total = n * BR.STEP_M
+    out, groups = [], []
+    for nm, a, b, side, dist, h, *extra in SF.WALLS:
+        tyres = "tyres" in extra
+        length = (b - a) % total
+        k = max(1, int(round(length / WALL_STEP_M)))
+        pts = []                                         # (bottom, top, a point behind the wall)
+        for j in range(k + 1):
+            m = (a + length * j / k) % total
+            f = m / BR.STEP_M; i = int(f) % n; t = f - int(f); i2 = (i + 1) % n
+            x = xy[i][0] + (xy[i2][0] - xy[i][0]) * t; z = xy[i][1] + (xy[i2][1] - xy[i][1]) * t
+            e = ele[i] + (ele[i2] - ele[i]) * t
+            p, q = xy[(i - 1) % n], xy[i2]
+            tx, tz = q[0] - p[0], q[1] - p[1]; ln = math.hypot(tx, tz) or 1.0
+            lx, lz = -tz / ln, tx / ln                   # left of travel
+            sg = 1 if side == "left" else -1
+            dd = dist if not isinstance(dist, tuple) else dist[0] + (dist[1] - dist[0]) * j / k
+            d = max(dd, (hl[i] if side == "left" else hr[i]) + 0.5) * sg   # never on the road
+            wx, wz = x + lx * d, z + lz * d
+            y = (e - base) * U
+            pts.append(((wx * U, y - 0.3 * U, wz * U), (wx * U, y + h * U, wz * U),
+                        ((wx + lx * sg * 5) * U, y, (wz + lz * sg * 5) * U),
+                        (((wx - lx * sg * 0.7) * U, y - 0.3 * U, (wz - lz * sg * 0.7) * U),     # tyre stack face
+                         ((wx - lx * sg * 0.7) * U, y + 0.8 * U, (wz - lz * sg * 0.7) * U))))
+        if groups and groups[-1][0] == nm and groups[-1][1] == side:   # same wall continued: one model
+            groups[-1][3].extend(pts[1:])
+        else:
+            groups.append((nm, side, tyres, pts))
+    for nm, side, tyres, pts in groups:
+        k = len(pts) - 1
+        per = max(1, int(WALL_PIECE_M / WALL_STEP_M))
+        for c0 in range(0, k, per):
+            seg = pts[c0:min(k, c0 + per) + 1]
+            V = [p[0] for p in seg] + [p[1] for p in seg]; r = len(seg)
+            o = tuple(sum(v[c] for v in V) / len(V) for c in range(3))
+            Vl = [tuple(v[c] - o[c] for c in range(3)) for v in V]
+            faces = []
+            for j in range(r - 1):
+                behind = [seg[j][2][c] - o[c] for c in range(3)]
+                faces += outward(Vl, [(j, j + 1, r + j + 1, r + j)], behind)
+            mats = ["concrete"] * len(faces)
+            if tyres:
+                b0 = len(Vl)
+                Vl += [tuple(p[3][0][c] - o[c] for c in range(3)) for p in seg] + \
+                      [tuple(p[3][1][c] - o[c] for c in range(3)) for p in seg]
+                for j in range(r - 1):
+                    behind = [seg[j][2][c] - o[c] for c in range(3)]
+                    faces += outward(Vl, [(b0 + j, b0 + j + 1, b0 + r + j + 1, b0 + r + j)], behind)
+                    mats.append("black")
+            out.append({"name": "SWALL%02d" % len(out), "origin": o, "verts": Vl, "faces": faces,
+                        "mats": mats, "keep_winding": True,
+                        "matrix": [16384, 0, 0, 0, 16384, 0, 0, 0, 16384], "wall": nm})
+    print("  walls: %d models, %d faces (%s)" % (len(out), sum(len(m["faces"]) for m in out),
+                                                ", ".join(w[0] for w in SF.WALLS)))
+    return out
+
+
+def sonoma_grandstands(xy, ele):
+    """Grandstands from features.GRANDSTANDS: straight wedge blocks (low front, high back) following
+    the curve in 30 m pieces. Seats dark grey, ends and back concrete."""
+    n = len(xy); base = min(ele); out = []
+    for nm, a, b, side, front, depth, h in getattr(SF, "GRANDSTANDS", []):
+        sg = 1 if side == "left" else -1
+        def at(m, off):
+            i = int(m / BR.STEP_M) % n; p, q = xy[(i - 1) % n], xy[(i + 1) % n]
+            tx, tz = q[0] - p[0], q[1] - p[1]; ln = math.hypot(tx, tz) or 1.0
+            lx, lz = -tz / ln, tx / ln
+            return (xy[i][0] + lx * sg * off) * U, (xy[i][1] + lz * sg * off) * U, (ele[i] - base) * U
+        k = max(1, int(round((b - a) / 30.0)))
+        V, faces, mats = [], [], []                  # one model per stand (catalogue slots are scarce)
+        for j in range(k):
+            m0, m1 = a + (b - a) * j / k, a + (b - a) * (j + 1) / k
+            P = []
+            for m in (m0, m1):
+                fx, fz, y = at(m, front); bx, bz, _ = at(m, front + depth)
+                P.append(((fx, y - 0.3 * U, fz), (fx, y + 1.5 * U, fz), (bx, y + h * U, bz), (bx, y - 0.3 * U, bz)))
+            B = [P[0][0], P[1][0], P[1][1], P[0][1], P[0][3], P[1][3], P[1][2], P[0][2]]
+            cen = [sum(v[c] for v in B) / 8 for c in range(3)]
+            b0 = len(V); V += B
+            fs = [(0, 1, 2, 3), (3, 2, 6, 7), (4, 7, 6, 5), (0, 3, 7, 4), (1, 5, 6, 2)]   # front, seats, back, ends
+            faces += outward(V, [tuple(b0 + i for i in f) for f in fs], cen)
+            mats += ["concrete", "steel", "concrete", "concrete", "concrete"]
+        o = tuple(sum(v[c] for v in V) / len(V) for c in range(3))
+        out.append({"name": "SSTAND%02d" % len(out), "origin": o, "verts": [tuple(v[c] - o[c] for c in range(3)) for v in V],
+                    "faces": faces, "mats": mats, "keep_winding": True,
+                    "matrix": [16384, 0, 0, 0, 16384, 0, 0, 0, 16384]})
+    if out:
+        print("  grandstands: %d pieces, %d faces" % (len(out), sum(len(m["faces"]) for m in out)))
+    return out
+
+
+def sonoma_footbridge(xy, ele):
+    """Thunderhill's footbridge model on the line read off Sonoma's photo; height from the road under it."""
+    import vir_build as VB
+    (x0, z0), (x1, z1) = SF.FOOTBRIDGE
+    dx, dz = x1 - x0, z1 - z0; L2 = dx * dx + dz * dz; span = math.sqrt(L2)
+    def to_span(q):
+        t = max(0.0, min(1.0, ((q[0] - x0) * dx + (q[1] - z0) * dz) / L2))
+        return math.dist(q, (x0 + t * dx, z0 + t * dz))
+    j = min(range(len(xy)), key=lambda k: to_span(xy[k]))
+    hd = math.degrees(math.atan2(xy[(j + 1) % len(xy)][0] - xy[j - 1][0], xy[(j + 1) % len(xy)][1] - xy[j - 1][1]))
+    print("  footbridge: %.0f m deck, crosses at lap %.0f m, %.0f deg to the road" % (
+        span, j * BR.STEP_M, abs((math.degrees(math.atan2(dx, dz)) - hd + 90) % 180 - 90)))
+    # Build the bridge already turned into the road's frame (x east, z north), identity matrix.
+    # (yaw_matrix(dx, -dz), as Thunderhill uses, mirrored it: an 85-degree crossing came out ~20 degrees,
+    # running along the road - user 2026-12-06 "The bridge in Turn 1 is not correct".)
+    fb = footbridge(span)
+    ux, uz = dx / span, dz / span                   # along the deck
+    wx, wz = -uz, ux                                # across it (a proper rotation: winding kept)
+    V = [(round(X * ux + Z * wx), round(Y), round(X * uz + Z * wz)) for X, Y, Z in fb["verts"]]
+    return [{"name": "SBRIDGE", "origin": ((x0 + x1) / 2 * U, (ele[j] - min(ele)) * U, (z0 + z1) / 2 * U),
+             "verts": V, "faces": fb["faces"], "mats": fb["mats"], "keep_winding": True,
+             "matrix": [16384, 0, 0, 0, 16384, 0, 0, 0, 16384]}]
+
+
 def models():
     xy, ele, road = BR.build()
     CLU[:] = [(x * U, y * U) for x, y in xy]
-    raw_scen = json.load(open(os.path.join(HERE, "thunderhill_scenery.json")))
+    raw_scen = json.load(open(SCENERY_JSON)) if SCENERY_JSON else []
+    if BR.SONOMA:
+        raw_scen += sonoma_walls(xy, ele) + sonoma_footbridge(xy, ele) + sonoma_grandstands(xy, ele)
     WALLPTS[:] = [(v[0] + m["origin"][0], v[2] + m["origin"][2]) for m in raw_scen
                   if "WALL" in m["name"] for v in m["verts"]]
     road = [x for m in road for x in striped(m)]
@@ -279,7 +419,7 @@ def burn_sheet(cout, changed):
         board = "3D (ADSP II)" if sock in ADSP2 else "DSK"
         where = ADSP2.get(sock, sock.upper())
         rows.append("| %s | **%s** | `%s` | 27C512 | `%08X` | `%02X` |" % (board, where, n, zlib.crc32(d) & 0xFFFFFFFF, sum(d) & 0xFF))
-    open(os.path.join(cout, "BURN.md"), "w").write("""# Thunderhill for the Race Drivin' Compact (rev 5): chips to burn
+    open(os.path.join(cout, "BURN.md"), "w").write(("""# Thunderhill for the Race Drivin' Compact (rev 5): chips to burn
 
 Built from the Compact rev 5 chips by `make_thunderhill.py`. Six chips change; every other chip stays stock.
 Made from the ROM set given to the build. Never share these images; rebuild them from each machine's own dumps.
@@ -293,7 +433,7 @@ Made from the ROM set given to the build. Never share these images; rebuild them
 - Label each chip with the socket and "TH" plus the build date. Keep the stock chips in labelled anti-static foam.
 - After fitting: run the self-test ROM check before playing.
 - Pick any track on CHOOSE YOUR TRACK: all three are Thunderhill in this build.
-""" % "\n".join(rows))
+""" % "\n".join(rows)).replace("Thunderhill", TRACK_TITLE).replace('"TH"', '"%s"' % TRACK_TAG))
     print("wrote %s" % os.path.join(cout, "BURN.md"))
 
 
@@ -345,9 +485,12 @@ def boards(xy, ele, idx):
         arc.append(arc[-1] + math.dist(xy[i - 1], xy[i % n]))
     total = arc[-1]
     recs = []
-    for c, turn_in in enumerate(BOARDS_AT, 1):
-        if c in NO_BOARDS:
-            continue
+    if BR.SONOMA:                                    # official turns, each with its own side
+        spots = [(t[2], SF.BOARDS.get(t[0], "right")) for t in SF.TURNS]
+        spots = [(m, sd) for m, sd in spots if sd]
+    else:
+        spots = [(turn_in, "right") for c, turn_in in enumerate(BOARDS_AT, 1) if c not in NO_BOARDS]
+    for turn_in, bside in spots:
         for ft, nst in zip(BOARD_FT, (3, 2, 1)):
             a = (turn_in - ft * 0.3048) % total
             k = max(i for i in range(n) if arc[i] <= a)
@@ -357,11 +500,16 @@ def boards(xy, ele, idx):
             tx, tz = q[0] - p[0], q[1] - p[1]; ln = math.hypot(tx, tz) or 1.0
             rx, rz = tz / ln, -tx / ln                                   # right of travel
             d = hr[k] + BOARD_OUT_M
+            if bside == "left":                      # driver's left: mirror across the centreline
+                d = -(hl[k] + min(BOARD_OUT_M, max(0.5, wall_gap(a, "left") - 0.6)))
+            elif BR.SONOMA:
+                d = hr[k] + min(BOARD_OUT_M, max(0.5, wall_gap(a, "right") - 0.6))
             y = (ele[k] - base) * U - Y0
             hd = math.degrees(math.atan2(tx, tz))
             recs.append(worldgen.placement_record(idx["THBRK%d" % nst], worldgen.heading_matrix(hd),
                                                   round((x + rx * d) * U), round(y), round((z + rz * d) * U), 0, 0x1000))
-    print("  brake boards: %d (%s ft before %d corners)" % (len(recs), "/".join(map(str, BOARD_FT)), len(BOARDS_AT) - len(NO_BOARDS)))
+    print("  brake boards: %d (%s ft before %d corners; %d on the left)" % (len(recs), "/".join(map(str, BOARD_FT)), len(spots),
+                                                                            sum(1 for _m, sd in spots if sd == "left")))
     return recs
 
 
@@ -371,6 +519,8 @@ COW_IDX = 68                         # the game's own COW
 
 def cow(xy, ele):
     """The game's cow, standing in the field outside Turn 3, facing the track."""
+    if not COW_AT:
+        return []
     m, side_s, off = COW_AT
     n = len(xy); k = int(m / 10) % n; base = min(ele); hl, hr, _ = BR.half_widths(xy)
     side = -1 if side_s == "left" else 1
@@ -553,17 +703,23 @@ def verge_width(p, own, cap=None):
     return max(0.0, min(VERGE_M if cap is None else cap, room)) * U
 
 
+def paved(m, side):
+    """True where Sonoma's features.PAVED says the strip beside the track is asphalt."""
+    return BR.SONOMA and any(a <= m <= b and sd == side for a, b, sd, _w in getattr(SF, "PAVED", []))
+
+
 def add_verges(m, L, R, verts, faces, mats, li, ri, width_m=None):
     """Grass strips outside edge rows L / R (vertex indices li / ri into verts)."""
     o = m["origin"]
     k = len(L)
     for side, E, O, idx in ((1, L, R, li), (-1, R, L, ri)):
-        outer = []
+        outer, owns = [], []
         for a in range(k):
             dx, dz = E[a][0] - O[a][0], E[a][2] - O[a][2]
             ln = math.hypot(dx, dz) or 1.0
             wx, wz = E[a][0] + o[0], E[a][2] + o[2]
             own = min(range(len(CLU)), key=lambda i: (CLU[i][0] - wx) ** 2 + (CLU[i][1] - wz) ** 2)
+            owns.append(own)
             cap = VERGE_M if width_m is None else width_m
             for a0, a1, wside, wm in VERGE_WIDE:
                 if a0 <= own * 10 <= a1 and wside == ("left" if side == 1 else "right"):
@@ -582,7 +738,10 @@ def add_verges(m, L, R, verts, faces, mats, li, ri, width_m=None):
                 faces.append((idx[a], outer[a], outer[a + 1], idx[a + 1]))
             else:
                 faces.append((idx[a], idx[a + 1], outer[a + 1], outer[a]))
-            mats.append(os.environ.get("VERGE_TEST_HI" if width_m is not None else "VERGE_TEST_LO", "grass"))  # test-only colours
+            mat = os.environ.get("VERGE_TEST_HI" if width_m is not None else "VERGE_TEST_LO", "grass")  # test-only colours
+            if paved(owns[a] * 10.0, "left" if side == 1 else "right"):
+                mat = "asphalt"                  # Sonoma: pit exit lane, not grass
+            mats.append(mat)
 
 
 # Apex kerbs, red and white blocks just outside the paint (user 2026-12-06: "start with some curbing
@@ -626,6 +785,7 @@ def add_kerbs(m, L, R, verts, faces, mats):
     for e in KERBS:
         _nm, a0, a1, side = e[:4]
         blk = e[4] if len(e) > 4 else KERB_BLOCK_M
+        kw = e[5] if len(e) > 5 else KERB_W_M          # width across (Sonoma's wide T2 entry kerb)
         E, O = (L, R) if side == "left" else (R, L)
         idx = [a for a in range(len(E)) if a0 - 12 <= own[a] <= a1 + 12]
         if len(idx) < 2:
@@ -650,7 +810,7 @@ def add_kerbs(m, L, R, verts, faces, mats):
         b0 = len(verts)
         for (px, py, pz), (ux, uz) in pts:
             verts.append((px, py, pz))
-            verts.append((px + ux * KERB_W_M * U, py, pz + uz * KERB_W_M * U))
+            verts.append((px + ux * kw * U, py, pz + uz * kw * U))
         for j in range(len(pts) - 1):
             b = b0 + 2 * j
             # same corner order as the grass strips: right side (b, b+2, b+3, b+1), left reversed
@@ -754,7 +914,8 @@ def samples_along(xy, ele):
         out.append({"x": (p[0] + (q[0] - p[0]) * t) * U, "z": (p[1] + (q[1] - p[1]) * t) * U,
                     "elev": -((e - base) * U - y0), "slope": None, "lo": -worldgen.WINDOW, "hi": worldgen.WINDOW,
                     "piece": 0, "arc": a * U, "m": a,
-                    "hl": hl[k] + WIDTH_MARGIN_M, "hr": hr[k] + WIDTH_MARGIN_M})
+                    "hl": max(hl[k] + WIDTH_MARGIN_M, hl[k] + wall_gap(a, "left") - 0.5) if paved(a, "left") else hl[k] + WIDTH_MARGIN_M,
+                    "hr": max(hr[k] + WIDTH_MARGIN_M, hr[k] + wall_gap(a, "right") - 0.5) if paved(a, "right") else hr[k] + WIDTH_MARGIN_M})
     return out, total
 
 
@@ -812,6 +973,25 @@ def object_rom(work, ms):
         return json.load(open("vir_layout.json"))
     finally:
         os.chdir(cwd)
+
+
+SCENERY_JSON = os.path.join(HERE, "thunderhill_scenery.json")
+TRACK_TITLE, TRACK_TAG = "Thunderhill", "TH"
+if BR.SONOMA:
+    # Sonoma Raceway long course (TRACK=sonoma). Tables from Sonoma/features.py; no track walk yet,
+    # so no banks, bumps or height tweaks. No scenery yet.
+    import features as SF
+    SCENERY_JSON = None
+    TRACK_TITLE, TRACK_TAG = "Sonoma", "SR"
+    # Clock tops out at 90 s: top-ups spread so no stretch needs more. Lap 4048 m, best 116.6 s.
+    GATES = (800.0, 1750.0, 2600.0, 3350.0)
+    GATES_SHOWN = (1750.0,)        # one gantry, after the Carousel (like Thunderhill's, between 6 and 7)
+    BEST_LAP_S = 116.643           # the user's best clean long-course lap (AiM)
+    BANKS, BUMPS = list(SF.BANKS), list(SF.BUMPS)
+    KERBS = [] if os.environ.get("NO_KERBS") else list(SF.KERBS[:int(os.environ.get("KERBS_N", len(SF.KERBS)))])
+    COW_AT = None
+    VERGE_WIDE = list(getattr(SF, "VERGE_WIDE", []))
+    NO_BOARDS = set()              # boards at every detected corner until the user says otherwise
 
 
 def main():
@@ -911,6 +1091,15 @@ def main():
         hd = math.degrees(math.atan2(S[2]["x"] - S[1]["x"], S[2]["z"] - S[1]["z"]))
         recs.append(worldgen.placement_record(layout["THSWATCH"]["index"], worldgen.heading_matrix(hd),
                                               round(s3["x"]), round(-s3["elev"]), round(s3["z"]), 0, 0x1000))
+    if os.environ.get("TEST_HIT"):               # crash test only: put catalogue slot N on the road ahead
+        k = int(os.environ.get("TEST_HIT_AT", "5"))  # sample index along the lap (SEG_M each)
+        for slot in map(int, os.environ["TEST_HIT"].split(",")):
+            hd = math.degrees(math.atan2(S[k + 1]["x"] - S[k]["x"], S[k + 1]["z"] - S[k]["z"]))
+            recs.append(worldgen.placement_record(slot, worldgen.heading_matrix(hd), round(S[k]["x"]),
+                                                  round(-S[k]["elev"]), round(S[k]["z"]),
+                                                  scen_tail[0], int(os.environ.get("TEST_HIT_FLAGS", str(scen_tail[1])), 0)))
+            print("  TEST_HIT: slot %d (%s) placed at %.0f m" % (slot, w.name(slot), S[k]["m"]))
+            k += 4
     cells = worldgen.cells_for(recs, cat)
 
     segs = worldgen.segment_records(S, closed=True)

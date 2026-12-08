@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""Cut every Thunderhill Bypass session into laps.
+"""Cut every session at one track into laps.
 
-    python3 laps.py            (run from AiM/tools)
+    TRACK=sonoma python3 laps.py      (run from AiM/tools; default track: thunderhill)
 
-Reads ../sessions.txt and ../raw/*.rrk. Writes ../thunderhill/laps.json:
+Reads ../sessions.txt and ../raw/*.rrk. Writes ../<track folder>/laps.json:
 every lap with its time, session, and points (t, east, north, up) in metres
 relative to a fixed reference near the front straight.
 """
 import json, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rrk
+from tracks import T, OUT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RAW = os.path.join(HERE, "..", "raw")
-OUT = os.path.join(HERE, "..", "thunderhill")
-REF = (39.5395, -122.3313, 0.0)     # local origin (lat, lon, ellipsoid h)
-GATE_N, GATE_E = 0.0, (-40.0, 40.0)  # timing line: north = 0 across the front straight
+REF = T["ref"]                       # local origin (lat, lon, ellipsoid h)
+GATE_N, GATE_E = T["gate_n"], T["gate_e"]   # timing line: north = GATE_N, east within GATE_E
 
 
 DRIVER = os.environ.get("AIM_DRIVER", "Jaime Florence")   # only this driver's sessions ("" = everyone)
 
 
-def sessions(track="Thunderhill Bypass"):
+def sessions(track=T["session_name"]):
     for line in open(os.path.join(HERE, "..", "sessions.txt")):
         parts = line.rstrip("\n").split("|")
         if len(parts) == 3 and parts[1] == track and \
@@ -50,11 +50,11 @@ def main():
         path = os.path.join(RAW, stem + ".rrk")
         if not os.path.exists(path):
             report.append((date, stem, "no .rrk file")); continue
-        p = rrk.enu(rrk.fixes(path), REF)
+        p = rrk.enu(rrk.fixes(path, near=T["near"]), REF)
         xs = crossings(p)
         if not xs:
             report.append((date, stem, "no gate crossings")); continue
-        direction = max((1, -1), key=lambda d: sum(1 for _t, k in xs if k == d))
+        direction = T["gate_dir"] or max((1, -1), key=lambda d: sum(1 for _t, k in xs if k == d))
         ts = [t for t, k in xs if k == direction]
         n = 0
         for t0, t1 in zip(ts, ts[1:]):
@@ -62,6 +62,10 @@ def main():
             gaps = max((b[0] - a[0] for a, b in zip(pts, pts[1:])), default=99)
             if gaps > 1.0:
                 continue                           # a hole in the log mid-lap
+            if "min_len" in T:                     # keep one layout only
+                L = sum(math.hypot(b[1] - a[1], b[2] - a[2]) for a, b in zip(pts, pts[1:]))
+                if not T["min_len"] <= L <= T["max_len"]:
+                    continue
             laps.append({"date": date, "session": stem, "lap": n + 1, "time": round(t1 - t0, 3),
                          "t0": t0, "points": [[round(v, 3) for v in q] for q in pts]})
             n += 1

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Thunderhill East-with-bypass centreline from OpenStreetMap, with USGS height.
+"""Track centreline from OpenStreetMap, with USGS height.
 
-    python3 osm.py      (after line.py and elevation.py; needs numpy, matplotlib)
+    TRACK=sonoma python3 osm.py   (after line.py and elevation.py; needs numpy, matplotlib)
 
-OSM data is (c) OpenStreetMap contributors, ODbL. Cached in ../thunderhill/osm/.
+OSM data is (c) OpenStreetMap contributors, ODbL. Cached in ../<track folder>/osm/.
 
-OSM's closed "Thunderhill Raceway" loop (way 28825115, 4609 m) goes over the
-top of the hill. The bypass is a separate way ("Hill Bypass", 1538451376). We
-cut the loop where the bypass leaves and rejoins and splice the bypass in.
+Two ways to build the closed loop (set per track in tracks.py):
+- splice (Thunderhill): OSM's closed "Thunderhill Raceway" loop (way 28825115, 4609 m)
+  goes over the top of the hill. The bypass is a separate way ("Hill Bypass",
+  1538451376). We cut the loop where the bypass leaves and rejoins and splice it in.
+- match (Sonoma): the course is split over many ways, with alternative pieces at
+  some corners. Each point of our racing line is matched to the nearest of the listed
+  ways; each run of points on one way takes that way's own geometry between where the
+  line joins and leaves it. The runs are joined in driving order.
 
-Writes to ../thunderhill/:
+Writes to ../<track folder>/:
   centreline.csv  one row per 2 m, starting at our timing line, in driving
                   direction: dist_m, east_m, north_m, lat, lon, usgs_m (sea level),
                   offset_m (our racing line's distance from the centreline,
@@ -19,14 +24,13 @@ Writes to ../thunderhill/:
 import csv, json, math, os, urllib.parse, urllib.request
 import numpy as np
 from elevation import fetch, FT
+from tracks import T, OUT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "thunderhill")
 RAW = os.path.join(OUT, "osm", "raceway_raw.json")
 GROUND = os.path.join(OUT, "osm", "centreline_usgs.json")
-BBOX = (39.525, -122.35, 39.555, -122.315)
-LOOP, BYPASS = 28825115, 1538451376
-LAT0, LON0 = 39.5395, -122.3313          # same origin as rrk.py / line.csv
+BBOX = T["osm"]["bbox"]
+LAT0, LON0 = T["ref"][:2]                # same origin as laps.py / line.csv
 R = 6371000.0
 STEP = 2.0
 
@@ -63,20 +67,77 @@ def resample_closed(P, step):
     return np.c_[np.interp(t, s, P[:, 0]), np.interp(t, s, P[:, 1])], s[-1]
 
 
+def project(poly, p):
+    """Nearest point on a polyline: (arc length along it, distance away)."""
+    a, b = poly[:-1], poly[1:]
+    ab = b - a
+    t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-9), 0, 1)
+    q = a + ab * t[:, None]
+    dd = np.linalg.norm(q - p, axis=1)
+    k = int(dd.argmin())
+    s = np.r_[0, np.cumsum(np.linalg.norm(ab, axis=1))]
+    return s[k] + t[k] * np.linalg.norm(ab[k]), dd[k]
+
+
+def cut(poly, u0, u1):
+    """The part of a polyline between arc lengths u0 and u1 (reversed if u1 < u0)."""
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(poly, axis=0), axis=1))]
+    lo, hi = sorted((u0, u1))
+    inside = poly[(s > lo) & (s < hi)]
+    ends = [np.array([np.interp(u, s, poly[:, 0]), np.interp(u, s, poly[:, 1])]) for u in (lo, hi)]
+    part = np.vstack([ends[0], inside, ends[1]])
+    return part if u1 >= u0 else part[::-1]
+
+
+def match(W, ways, L):
+    """Follow our racing line L over the listed OSM ways; return their geometry in driving order."""
+    polys = {w: W[w] for w in ways}
+    which, off = [], []
+    for p in L:
+        best = min((project(polys[w], p)[1], w) for w in ways)
+        off.append(best[0]); which.append(best[1])
+    runs = []                                    # [way, first line index, last line index]
+    for i, w in enumerate(which):
+        if runs and runs[-1][0] == w:
+            runs[-1][2] = i
+        else:
+            runs.append([w, i, i])
+    if len(runs) > 1 and runs[0][0] == runs[-1][0]:       # the lap starts mid-way: join the ends
+        runs[0][1] = runs[-1][1] - len(L); runs.pop()
+    parts = []
+    for w, i0, i1 in runs:
+        u0, _ = project(polys[w], L[i0 % len(L)])
+        u1, _ = project(polys[w], L[i1 % len(L)])
+        parts.append(cut(polys[w], u0, u1))
+        print("  way %-11d line %5.0f-%5.0f m  (%.0f m of OSM)" % (w, i0 * STEP, i1 * STEP, abs(u1 - u0)))
+    print("matched %d runs; racing line to nearest way: median %.1f m, max %.1f m"
+          % (len(runs), np.median(off), max(off)))
+    return np.vstack(parts)
+
+
 def main():
     d = overpass()
     W = {e["id"]: np.array([xy(p["lat"], p["lon"]) for p in e["geometry"]])
-         for e in d["elements"]}
-    loop, byp = W[LOOP][:-1], W[BYPASS]          # loop is closed: drop repeat
-    a = int(np.argmin(np.linalg.norm(loop - byp[0], axis=1)))
-    b = int(np.argmin(np.linalg.norm(loop - byp[-1], axis=1)))
-    assert a < b, "bypass ends not in loop order"
-    P = np.vstack([loop[:a], byp, loop[b + 1:]])
-    print("spliced bypass between loop points %d and %d" % (a, b))
-
-    C, total = resample_closed(P, STEP)
+         for e in d["elements"] if e.get("geometry")}
     line = list(csv.DictReader(open(os.path.join(OUT, "line.csv"))))
     L = np.array([(float(r["east_m"]), float(r["north_m"])) for r in line])
+    o = T["osm"]
+    if o["method"] == "splice":
+        loop, byp = W[o["loop"]][:-1], W[o["bypass"]]   # loop is closed: drop repeat
+        a = int(np.argmin(np.linalg.norm(loop - byp[0], axis=1)))
+        b = int(np.argmin(np.linalg.norm(loop - byp[-1], axis=1)))
+        assert a < b, "bypass ends not in loop order"
+        P = np.vstack([loop[:a], byp, loop[b + 1:]])
+        print("spliced bypass between loop points %d and %d" % (a, b))
+    else:
+        P = match(W, o["ways"], L)
+
+    C, total = resample_closed(P, STEP)
+    if o["method"] == "match":
+        # smooth the joins between ways (sigma 3 points = 6 m), then resample again
+        from scipy.ndimage import gaussian_filter1d
+        C = np.c_[gaussian_filter1d(C[:, 0], 3, mode="wrap"), gaussian_filter1d(C[:, 1], 3, mode="wrap")]
+        C, total = resample_closed(C, STEP)
 
     # same driving direction as our line?
     i0 = int(np.argmin(np.linalg.norm(C - L[0], axis=1)))

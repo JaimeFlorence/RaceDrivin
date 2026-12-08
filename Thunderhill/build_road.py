@@ -29,6 +29,13 @@ RDP = os.environ.get("RDP_DIR") or next((p for p in (os.path.join(HERE, "..", ".
 # track data (centreline.csv, line.csv): data/ here, else the AiM pipeline's output folder
 TH = next((p for p in (os.path.join(HERE, "data"), os.path.join(ROOT, "AiM", "thunderhill"))
            if os.path.exists(os.path.join(p, "centreline.csv"))), os.path.join(ROOT, "AiM", "thunderhill"))
+# TRACK=sonoma: build Sonoma Raceway instead (data in AiM/sonoma, width and features in Sonoma/)
+SONOMA = os.environ.get("TRACK") == "sonoma"
+WIDTH_CSV = os.path.join(HERE, "width.csv")
+if SONOMA:
+    TH = os.path.join(ROOT, "AiM", "sonoma")
+    WIDTH_CSV = os.path.join(ROOT, "Sonoma", "width.csv")
+    sys.path.insert(0, os.path.join(ROOT, "Sonoma"))
 sys.path.insert(0, RDP)
 sys.path.insert(0, os.path.join(RDP, "experiments"))
 import mesh                       # noqa: E402
@@ -49,7 +56,53 @@ def centreline():
     rows = rows[::k]
     xy = [(float(r["east_m"]), float(r["north_m"])) for r in rows]
     ele = [float(r["usgs_m"]) for r in rows]
+    if SONOMA:
+        xy = sonoma_fix(xy)
     return xy, ele
+
+
+def _fade(n, spans, ease):
+    """Weight 0..1 per 10 m point: 1 inside each span, cosine ramps of `ease` m either side."""
+    w = np.zeros(n)
+    for a, b in spans:
+        for i in range(n):
+            m = i * STEP_M
+            d = max(a - m, m - b, 0.0)
+            if d < ease:
+                w[i] = max(w[i], 0.5 * (1 + math.cos(math.pi * d / ease)) if d > 0 else 1.0)
+    return w
+
+
+_SHIFT = {}
+
+
+def sonoma_shift(xy):
+    """Metres to move each point to the LEFT (+) so it sits on the photo's paved middle (features.RECENTRE)."""
+    if "s" in _SHIFT:
+        return _SHIFT["s"]
+    import features
+    from scipy.ndimage import gaussian_filter1d
+    n = len(xy)
+    rows = list(csv.DictReader(open(WIDTH_CSV)))
+    raw = np.array([(float(r["left_m"]) - float(r["right_m"])) / 2 for r in rows])
+    raw = np.clip(gaussian_filter1d(raw, 2.0, mode="wrap"), -features.RECENTRE_MAX_M, features.RECENTRE_MAX_M)
+    s = raw * _fade(n, [(a, b) for a, b in getattr(features, "RECENTRE", [])], features.FIX_EASE_M)
+    _SHIFT["s"] = s
+    return s
+
+
+def sonoma_fix(xy):
+    import features
+    from scipy.ndimage import gaussian_filter1d
+    P = np.array(xy, float); n = len(P)
+    for a, b, sig, *ease in getattr(features, "SMOOTH", []):
+        w = _fade(n, [(a, b)], ease[0] if ease else features.FIX_EASE_M)
+        Q = np.c_[gaussian_filter1d(P[:, 0], sig / STEP_M, mode="wrap"), gaussian_filter1d(P[:, 1], sig / STEP_M, mode="wrap")]
+        P = P + (Q - P) * w[:, None]
+    t = np.roll(P, -1, 0) - np.roll(P, 1, 0); t /= np.linalg.norm(t, axis=1)[:, None]
+    nl = np.c_[-t[:, 1], t[:, 0]]
+    P = P + nl * sonoma_shift(xy)[:, None]
+    return [tuple(p) for p in P]
 
 
 def _circ_median(v, ok, k):
@@ -66,7 +119,7 @@ def _circ_median(v, ok, k):
 def pit_wall_m():
     """The pit wall polyline (local metres), or None. Same pick as build_scenery."""
     p = os.path.join(HERE, "landmarks", "osm_all.json")
-    if not os.path.exists(p):
+    if SONOMA or not os.path.exists(p):
         return None
     lat0, lon0, R = 39.5395, -122.3313, 6371000.0
     xy = lambda la, lo: (math.radians(lo - lon0) * R * math.cos(math.radians(lat0)),
@@ -83,7 +136,7 @@ def pit_wall_m():
 def half_widths(xy):
     """Left and right half-widths (m) per 10 m point, plus a report dict."""
     n = len(xy)
-    p = os.path.join(HERE, "width.csv")
+    p = WIDTH_CSV
     if not os.path.exists(p):
         return np.full(n, HALF_M), np.full(n, HALF_M), {"source": "fallback 40 ft"}
     rows = list(csv.DictReader(open(p)))
@@ -103,6 +156,25 @@ def half_widths(xy):
         sm = (np.roll(sm, 1) + sm + np.roll(sm, -1)) / 3              # soften the steps
         sides.append(np.clip(sm, MIN_HALF_M, MAX_HALF_M))
     left, right = sides
+    if SONOMA and getattr(__import__("features"), "RECENTRE", None):  # centre moved onto the paved middle:
+        import features                                               # there, use the photo's own edges
+        from scipy.ndimage import gaussian_filter1d                   # (the 2.5 m "bad reading" rule above
+        w = _fade(n, features.RECENTRE, features.FIX_EASE_M)          #  assumed a centred road)
+        half = gaussian_filter1d((Lm + Rm) / 2, 2.0, mode="wrap")
+        left = np.clip(left * (1 - w) + half * w, MIN_HALF_M, MAX_HALF_M)
+        right = np.clip(right * (1 - w) + half * w, MIN_HALF_M, MAX_HALF_M)
+    if SONOMA:                                                        # paved shoulders the photo missed
+        import features
+        for a, b, side, extra in features.WIDEN:
+            for i in range(n):
+                if a <= i * STEP_M <= b:
+                    arr = left if side == "left" else right
+                    arr[i] = min(getattr(features, "WIDEN_MAX_M", MAX_HALF_M), arr[i] + extra)
+        for a, b, side, cap in getattr(features, "NARROW", []):
+            for i in range(n):
+                if a <= i * STEP_M <= b:
+                    arr = left if side == "left" else right
+                    arr[i] = min(arr[i], cap)
     rep = {"source": "width.csv", "filled_left": int((~okL).sum()), "filled_right": int((~okR).sum())}
 
     # trim at the pit wall
@@ -141,6 +213,11 @@ ELEV_TWEAKS = [("T9 apex dip", 2625, 35, -2.0),    # "quite a dip here at the ap
                ("T11 apex crest", 3295, 45, 1.8)]   # uphill to a blind crest at the apex, seen from a right-side turn-in
 
 
+if SONOMA:
+    import features as _F
+    ELEV_TWEAKS = list(getattr(_F, "ELEV_TWEAKS", []))  # Sonoma's track walk (Sonoma/features.py)
+
+
 def apply_tweaks(ele):
     n = len(ele)
     for _name, c, half, dz in ELEV_TWEAKS:
@@ -173,9 +250,13 @@ def build(report=None):
         L.append((C[i][0] + px * hl[i] * U, C[i][1], C[i][2] + pz * hl[i] * U))
         Rt.append((C[i][0] - px * hr[i] * U, C[i][1], C[i][2] - pz * hr[i] * U))
     per = max(2, int(round(SEG_M / STEP_M)))
-    models, i = [], 0
-    while i < n:
-        j = min(i + per, n)
+    cuts = list(range(0, n, per))
+    if SONOMA:                                     # extra cuts where kerbs crowd one piece (points per model)
+        import features
+        cuts = sorted(set(cuts) | {int(round(c / STEP_M)) for c in features.ROAD_CUTS_M})
+    models = []
+    for ci, i in enumerate(cuts):
+        j = cuts[ci + 1] if ci + 1 < len(cuts) else n
         idx = list(range(i, j)) + [j % n]          # share the seam; last closes the loop
         pts = [L[k] for k in idx] + [Rt[k] for k in idx]
         o = tuple(sum(p[c] for p in pts) / len(pts) for c in range(3))
@@ -185,7 +266,6 @@ def build(report=None):
                        "faces": [(a, a + 1, m + a + 1, m + a) for a in range(m - 1)],
                        "mats": ["asphalt"] * (m - 1),
                        "matrix": [16384, 0, 0, 0, 16384, 0, 0, 0, 16384]})
-        i = j
     return xy, ele, models
 
 

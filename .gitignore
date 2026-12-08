@@ -1,4 +1,4 @@
-# Only the Thunderhill track project and the AiM logger data are published.
+# Only the Thunderhill and Sonoma track projects and the AiM logger data are published.
 # Everything else in this folder (restoration notes, manuals, ROM images) stays local.
 /*
 !/.gitignore
@@ -6,6 +6,7 @@
 !/LICENSE
 !/Thunderhill/
 !/AiM/
+!/Sonoma/
 
 # Never publish ROM data or anything built from it.
 *.bin
@@ -18,6 +19,12 @@ Thunderhill/vir_repro/
 Thunderhill/drives/
 Thunderhill/**/patched/
 Thunderhill/**/mame_state/
+Sonoma/sc_build/
+Sonoma/drives/
+Sonoma/crash_test/*
+!Sonoma/crash_test/*.lua
+Sonoma/**/patched/
+Sonoma/**/mame_state/
 
 # Python and macOS clutter
 __pycache__/
