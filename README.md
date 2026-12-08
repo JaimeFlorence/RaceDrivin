@@ -1,17 +1,21 @@
-# Thunderhill Raceway for Race Drivin' Compact
+# Real race tracks for Race Drivin' Compact: Thunderhill and Sonoma
 
-A true-to-life **Thunderhill Raceway Park, East Course with the bypass** (Willows, California) as a
-drivable track in Atari's **Race Drivin' Compact** (`racedrivc`, rev 5). It's built from the real
-track's own data:
-- my car's GPS logs: 25 sessions and 160 laps in a #96 Spec Miata, 2010–2011;
+Two true-to-life California tracks as drivable tracks in Atari's **Race Drivin' Compact**
+(`racedrivc`, rev 5):
+- **Thunderhill Raceway Park, East Course with the bypass** (Willows). Finished and tuned.
+- **Sonoma Raceway (Sears Point), long course**. Drivable, still being polished. See
+  [Sonoma Raceway](#sonoma-raceway-sears-point).
+
+Each is built from the real track's own data:
+- my car's GPS logs from a #96 Spec Miata, 2010–2011: 160 laps at Thunderhill, 256 at Sonoma;
 - USGS ground heights;
 - OpenStreetMap;
 - USGS aerial photos.
 
-Then I tuned it by driving it and walking it corner by corner from memory.
+Then I tuned each one by driving it and walking it corner by corner from memory.
 
 This is a hobby project for my own three Race Drivin' Compact cabinets. It runs in MAME today.
-The goal is to burn it to EPROMs for one of the real machines.
+The goal is to burn them to EPROMs for the real machines.
 
 > **No ROM data is in this repository.** Every tool here reads *your own* dumps of the game and
 > writes patched images on your machine. Built images, game screenshots and ROM files are kept
@@ -24,7 +28,8 @@ The goal is to burn it to EPROMs for one of the real machines.
 ## Contents
 
 - [Credit: Donnie Barnes](#credit-donnie-barnes)
-- [What the track has](#what-the-track-has)
+- [What the track has](#what-the-track-has) (Thunderhill)
+- [Sonoma Raceway (Sears Point)](#sonoma-raceway-sears-point)
 - [How it's made](#how-its-made)
 - [What's in this repository](#whats-in-this-repository)
 - [Setting up](#setting-up)
@@ -113,6 +118,66 @@ stock game.** That's why the road is generated rather than assembled from stock 
 
 ---
 
+## Sonoma Raceway (Sears Point)
+
+The long course, built with the same pipeline: set `TRACK=sonoma` and the AiM tools,
+`width.py`, `build_road.py` and `make_thunderhill.py` use Sonoma's data. Everything that's
+particular to Sonoma is in one file, [`Sonoma/features.py`](Sonoma/features.py), with the reason
+for each entry beside it.
+
+**The road**
+- The real lap shape: OpenStreetMap's long-course ways, matched to my racing line, 4,048 m
+  (2.52 mi). Checked against aerial photos.
+- **Real width** from the aerial photo every 10 m: mostly 29–50 ft. Turn 7 is double-wide on the
+  outside, as it really is, and Turn 11 runs out to its tyre wall.
+- **Real elevation** from USGS: 163 ft of height change, with the top of the lap at Turn 3a
+  and the drop through the Carousel.
+- **Road-shape fixes** where the map data was off: the S-wiggle out of the Turn 7 hairpin is
+  smoothed, and Turns 8 and 8a sit on the photo's paved road.
+- **Track character** from the walk: Turn 1 off-camber on the right, the dip at Turn 3 that
+  loads the car before 3a, and the bump on the inside at the bottom of the Carousel.
+- **23 kerbs**: apexes, exits, the wide entry kerbs at Turns 2 and 10, and Turn 7's second apex
+  and exit.
+- Wider grass on the high stretches, so the car doesn't drop to the game's flat ground when it
+  runs wide.
+
+**Around the track**
+- **Walls:** the pit wall, the pit-exit wall, the drag-strip wall, the Turn 2 tyre wall, and the
+  walls at Turn 10 and from Turn 11 to the line.
+- The **Turn 2 grandstand**, and the **footbridge** between Turns 1 and 2, placed from the aerial
+  photo.
+- The pit-exit lane, paved beside Turn 1.
+- **Brake boards** on the side where they really stand. There are none at Turns 1, 2, 3 and 3a.
+
+**Game set-up**
+- The lap record shows my best clean long-course lap: **1:56.64**.
+- One CHECKPOINT gantry after the Carousel, and four time top-ups round the lap.
+
+Turn numbers are Sonoma's official ones; speeds are from my laps:
+
+| Turn | Direction | Typical speed | Lap distance |
+|---|---|---|---|
+| 1 | left, climbing | 93, then 74 mph | 64–356 m |
+| 2 | right | 55 mph | 372–488 m |
+| 3 | left | 70 mph | 654–740 m |
+| 3a | right | 68 mph | 768–840 m |
+| 4 | right | 49 mph | 962–1042 m |
+| 5 | right | 75 mph | 1126–1278 m |
+| 6 (Carousel) | left, 197° | 70 mph | 1422–1722 m |
+| 7 | right, hairpin | 44 mph | 2136–2268 m |
+| 8 | left | 74 mph | 2370–2422 m |
+| 8a | right | 80 mph | 2434–2480 m |
+| 9 | left | 86 mph | 2520–2612 m |
+| — | right | 87 mph | 2632–2750 m |
+| — | left kink | 98 mph | 2862–2910 m |
+| 10 | right | 89 mph | 3136–3274 m |
+| 11 | right, hairpin | 38 mph | 3566–3682 m |
+| — | left kink | 77 mph | 3854–3914 m |
+
+![Sonoma lap from GPS](AiM/sonoma/line.png)
+
+---
+
 ## How it's made
 
 ```
@@ -182,10 +247,17 @@ Thunderhill/
   where.lua, where.py     "where am I?": press Esc in MAME, then where.py names the spot
   track_walk.md           every change made on the corner-by-corner walk, and why
   thunderhill_*.json/.obj model and placement exports (also used by the viewers)
+Sonoma/
+  features.py             everything particular to Sonoma: turns, kerbs, boards, camber, walls, fixes
+  width.csv               track width measured from the aerial photo
+  play_sonoma_compact.sh  drive the Sonoma build in MAME
+  aerial_grid.py, build_check.py, walls_check.py   draw the road, line or walls on the aerial photo
+  aerial/, landmarks/     photos and OpenStreetMap walls and buildings
+  crash_test/             MAME scripts used to find out what crashes the car
 AiM/
   README.md               logger file formats and the tools
-  tools/                  decoders (rrk.py) and the racing-line pipeline
-  thunderhill/            the results: racing line, corners, laps, centreline, heights, plots
+  tools/                  decoders (rrk.py), the racing-line pipeline, tracks.py (per-track settings)
+  thunderhill/, sonoma/   the results: racing line, corners, laps, centreline, heights, plots
   raw/                    my own AiM Race Studio 2 sessions, 2010–2012
   sessions.txt            every session with date and track
 ```
@@ -243,6 +315,13 @@ The build prints the kerb blocks, polygon counts and checksums as it goes.
 The build also takes a **cockpit** set (`racedriv`). The code is the same; it spots which set it
 was given.
 
+**Sonoma:** the same command with `TRACK=sonoma`, built into its own folder:
+```
+cd Thunderhill
+TRACK=sonoma ../venv/bin/python make_thunderhill.py /path/to/your/racedrivc -o ../Sonoma/sc_build
+```
+To redo Sonoma's data, run the steps below with `TRACK=sonoma` set.
+
 **To redo the data from scratch** (only needed if you change the logs or the line), run in order:
 ```
 cd AiM/tools
@@ -277,6 +356,9 @@ uses Donnie's `rd.lua`). Then:
 
 The clock never runs out in this script. Use `FREETIME=0` to turn that off.
 
+For Sonoma, run `Sonoma/play_sonoma_compact.sh`. Its drives are saved in `Sonoma/drives/`.
+`where.py` reads Thunderhill drives only, so far.
+
 **Every drive is recorded** in `Thunderhill/drives/<date-time>/`: a screenshot a second,
 `drive_log.csv`, and `stop.txt`, the exact spot where Esc was pressed. Then:
 
@@ -309,6 +391,10 @@ Environment settings for experiments: `SEG_M` (physics segment length, default 1
 `HI_MAX_M`/`HI_MAX_DEG` (near-road strip size), `PLANTS_N` (50), `NO_KERBS=1`, `FLAT=1`.
 
 `track_walk.md` has every change, the reason for it, and its side effects.
+
+For Sonoma, the same kinds of tables are in `Sonoma/features.py`, plus a few of its own: `WALLS`,
+`GRANDSTANDS`, `PAVED` (asphalt beside the track), `WIDEN` and `NARROW` (road width), `RECENTRE`
+and `SMOOTH` (road-shape fixes) and `VERGE_WIDE` (wider grass).
 
 ---
 
@@ -347,10 +433,22 @@ measured in MAME on rev 5 (Compact) or the cockpit set.
 - *Car spawn:* the VIR build never repoints the road segment table, so the car spawned 570 m away.
   The one-world compiler does it right, so we use that.
 
+**Crashes** (measured on the Compact)
+- Walls, buildings and other scenery are **not solid**. The car drives through them. Only live
+  objects (cones, signs, the cow, other cars) take part in collisions.
+- The physics processor decides crashes; the main program only reads its result. A **hard
+  landing** crashes the car: cracked windscreen, the replay of the car tumbling, then a reset.
+  So does hitting another car.
+- Making walls solid would mean changing the program chips, which this project keeps stock.
+
 **Game rules**
 - The clock tops out at **90 seconds** (22,500 units; 250 units = 1 s). A 4.6 km lap needs time
   top-ups along the way.
 - "BEAT x TO CHALLENGE" is track 0's champion time plus a margin, both in the champion block.
+- The flat ground around a track sits at start-line height. Past the grass strip beside a raised
+  road, the car falls to it.
+- There are **70 free catalogue slots** for new models, and each road piece uses two (near and
+  far). On Sonoma, the walls and grandstand use the rest, so it has no roadside plants yet.
 
 **Colours** (measured with a swatch strip):
 
@@ -428,14 +526,16 @@ pipeline should work. Change the track name, the timing line and the reference p
 | Aerial photos | USGS NAIP, via the National Map | public domain |
 | Racing line, lap times, corner speeds | my own AiM logs | GPL-3.0, with this repo |
 
-Thunderhill Raceway Park is a real place. This is a fan-made recreation of its layout for a
-private arcade restoration. It isn't affiliated with or endorsed by the track. *Race Drivin'* is
+Thunderhill Raceway Park and Sonoma Raceway are real places. These are fan-made recreations of
+their layouts for a private arcade restoration. They aren't affiliated with or endorsed by either
+track. *Race Drivin'* is
 Atari Games' work, and none of it is included here.
 
 ---
 
 ## Status and what's next
 
+**Thunderhill**
 - ✅ Full lap drives in MAME on the Compact build, with banking, elevation, kerbs and scenery.
 - ✅ Corner-by-corner walk done from memory (see `track_walk.md`).
 - 🔲 Confirm the kerb point fix holds round a whole lap.
@@ -445,19 +545,15 @@ Atari Games' work, and none of it is included here.
 - 🔲 Burn and fit the six chips.
 - 🔲 Decode the AiM `.xrk` and channel data.
 
-### Sonoma Raceway (work in progress)
+**Sonoma**
+- ✅ Full lap drives in MAME on the Compact build; corner-by-corner walk done from memory.
+- 🔲 Confirm the brake-board sides at Turns 5, 6, 8, 8a and 9.
+- 🔲 Roadside plants (needs free catalogue slots).
+- 🔲 Fine-tune on the real cabinet.
 
-A second track, **Sonoma Raceway (Sears Point), long course**, built with the same pipeline:
-`TRACK=sonoma` switches `Thunderhill/build_road.py`, `make_thunderhill.py` and the AiM tools to
-Sonoma's data. Track features (turns, kerbs, brake boards, camber, walls, the T2 grandstand, the
-footbridge, road-shape fixes) are in `Sonoma/features.py`; lap data in `AiM/sonoma/`. Thunderhill
-builds byte-identical with these changes.
-
-- ✅ Full lap drives in MAME; corner-by-corner walk done from memory.
-- 🔲 Brake-board sides for T5, T6, T8, T8a, T9 still to confirm.
-- 🔲 No roadside plants yet (no free catalogue slots).
-- Walls are scenery: the game only crashes the car on hard landings and other cars
-  (`Sonoma/crash_test/`).
+**Both**
+- 🔲 When a third track starts (Laguna Seca is likely), move the shared builder out of
+  `Thunderhill/` so each track sits in its own folder.
 
 ---
 
