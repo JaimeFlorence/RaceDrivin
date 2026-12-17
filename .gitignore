@@ -1,4 +1,4 @@
-# Only the Thunderhill and Sonoma track projects and the AiM logger data are published.
+# Only the Thunderhill and Sonoma track projects, the AiM logger data and the 3D printer notes are published.
 # Everything else in this folder (restoration notes, manuals, ROM images) stays local.
 /*
 !/.gitignore
@@ -7,6 +7,13 @@
 !/Thunderhill/
 !/AiM/
 !/Sonoma/
+!/3D Printer/
+
+# 3D printer: our notes and presets are published; downloaded copies of
+# Bambu's wiki and other people's docs stay local, like the manuals.
+3D Printer/Documentation/Bambu-Wiki-P3C/
+3D Printer/Documentation/Bambu-Studio/
+3D Printer/Documentation/Printer-Control/
 
 # Never publish ROM data or anything built from it.
 *.bin
