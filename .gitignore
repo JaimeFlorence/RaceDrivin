@@ -1,4 +1,5 @@
-# Only the Thunderhill and Sonoma track projects, the AiM logger data and the 3D printer notes are published.
+# Only the Thunderhill and Sonoma track projects, the AiM logger data, the 3D printer notes
+# and the shifter housing print notes are published.
 # Everything else in this folder (restoration notes, manuals, ROM images) stays local.
 /*
 !/.gitignore
@@ -8,6 +9,11 @@
 !/AiM/
 !/Sonoma/
 !/3D Printer/
+!/Shifter/
+
+# Shifter: only the print notes. Models, photos and print files stay local.
+/Shifter/*
+!/Shifter/Housing print notes.md
 
 # 3D printer: our notes and presets are published; downloaded copies of
 # Bambu's wiki and other people's docs stay local, like the manuals.
